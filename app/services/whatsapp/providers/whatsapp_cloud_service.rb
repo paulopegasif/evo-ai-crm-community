@@ -219,6 +219,7 @@ module Whatsapp
       def send_attachment_message(phone_number, message)
         attachment = message.attachments.first
         type = %w[image audio video].include?(attachment.file_type) ? attachment.file_type : 'document'
+        type = 'document' if send_as_document?(attachment, type)
 
         # Audio files are sent via media upload with voice: true
         if type == 'audio'
@@ -226,6 +227,26 @@ module Whatsapp
         else
           send_attachment_via_link(phone_number, message, attachment, type)
         end
+      end
+
+      # Cloud API media limits: images up to 5 MB (JPEG/PNG), videos up to 16 MB
+      # (MP4/3GPP). Above that (or in another format, e.g. a .mov screen recording)
+      # Meta rejects the send with 131053 "Media upload error". Documents accept
+      # up to 100 MB of any type, so those files still reach the customer.
+      # https://developers.facebook.com/docs/whatsapp/cloud-api/reference/media#supported-media-types
+      MEDIA_LIMITS = {
+        'image' => { max_bytes: 5.megabytes, content_types: %w[image/jpeg image/png] },
+        'video' => { max_bytes: 16.megabytes, content_types: %w[video/mp4 video/3gpp] }
+      }.freeze
+
+      def send_as_document?(attachment, type)
+        limit = MEDIA_LIMITS[type]
+        return false unless limit && attachment.file.attached?
+
+        blob = attachment.file.blob
+        too_big = blob.byte_size.to_i > limit[:max_bytes]
+        unsupported = blob.content_type.present? && limit[:content_types].exclude?(blob.content_type)
+        too_big || unsupported
       end
 
       def error_message(response)

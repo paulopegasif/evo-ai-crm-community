@@ -375,9 +375,21 @@ class Whatsapp::ConversationSyncService
     File.extname(existing_filename || '') || '.bin'
   end
 
+  # The Cloud API serves media in two steps: GET /{media_id} answers a small JSON
+  # with a short-lived `url`, and only that url (with the same bearer token)
+  # returns the file. Downloading /{media_id} directly stored that JSON as the
+  # attachment, so echoed audios/images never played. Same flow as
+  # Whatsapp::IncomingMessageWhatsappCloudService#download_attachment_file.
+  # Errors bubble up to attach_echo_media_file, which keeps the media info instead.
   def download_echo_attachment_file(media_id)
-    # Use the same method as other WhatsApp services for downloading media
-    download_attachment_file({ id: media_id })
+    response = HTTParty.get(inbox.channel.media_url(media_id), headers: inbox.channel.api_headers)
+    inbox.channel.authorization_error! if response.unauthorized?
+    raise "media lookup failed (#{response.code})" unless response.success?
+
+    url = response.parsed_response.is_a?(Hash) ? response.parsed_response['url'] : nil
+    raise 'media lookup returned no url' if url.blank?
+
+    Down.download(url, headers: inbox.channel.api_headers)
   end
 
   def attach_echo_location(message, echo_data)
