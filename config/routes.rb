@@ -308,6 +308,10 @@ Rails.application.routes.draw do
         post 'erp/:provider', to: 'erp#receive', as: :erp_webhook
       end
 
+      # Account lifecycle events pushed by a SaaS sold by the install (PeriJus),
+      # authenticated by the integration token (SaasAccounts::Settings).
+      post 'saas_account_events', to: 'webhooks/saas_account_events#create', as: :saas_account_events
+
       # Attach/detach products to AI agents (agent lives in evo_core; we only
       # track the join here and propagate to agent.config via
       # Ai::AgentProductSyncService).

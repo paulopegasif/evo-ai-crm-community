@@ -5,12 +5,13 @@
 class MetaConversions::SendService
   class RetryableError < StandardError; end
 
-  def initialize(contact:, event:, key:, event_time:, value: nil)
+  def initialize(contact:, event:, key:, event_time:, value: nil, options: {}) # rubocop:disable Metrics/ParameterLists
     @contact = contact
     @event = event.to_s
     @key = key
     @value = value
     @event_time = event_time.to_i
+    @options = (options || {}).to_h.stringify_keys
   end
 
   def perform
@@ -19,6 +20,7 @@ class MetaConversions::SendService
 
     identity = MetaConversions::Identity.new(@contact)
     return :no_identity unless identity.sendable?
+    return :no_identity if @options['click_id_only'] && identity.ctwa_clid.blank?
 
     handle(post(identity))
   end
@@ -27,16 +29,26 @@ class MetaConversions::SendService
     event = {
       event_name: event_name,
       event_time: @event_time,
-      event_id: "#{@contact.id}:#{@key}",
+      event_id: @options['event_id'].presence || "#{@contact.id}:#{@key}",
       action_source: 'business_messaging',
       messaging_channel: 'whatsapp',
       user_data: identity.user_data
     }
-    event[:custom_data] = { currency: MetaConversions::Config.currency, value: @value.to_f.round(2) } if @value.present?
+    data = custom_data
+    event[:custom_data] = data if data.any?
     event
   end
 
   private
+
+  def custom_data
+    amounts = {}
+    amounts[:value] = @value.to_f.round(2) if @value.present?
+    amounts[:predicted_ltv] = @options['predicted_ltv'].to_f.round(2) if @options['predicted_ltv'].present?
+    return {} if amounts.empty?
+
+    { currency: @options['currency'].presence || MetaConversions::Config.currency }.merge(amounts)
+  end
 
   def post(identity)
     response = MetaConversions::Api.post_events([payload(identity)])
