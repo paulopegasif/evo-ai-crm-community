@@ -34,6 +34,27 @@ module MetaConversions::Tracker
     track(contact, 'purchase', "purchase:#{appointment.id}", occurred_at: occurred_at, value: appointment.price.to_f)
   end
 
+  # SaaS account events (SaasAccounts::EventService): sent only for contacts that
+  # came from a Click-to-WhatsApp ad, once per event type per contact, with the
+  # SaaS's own event id so Meta drops the copy the SaaS sends to the same dataset.
+  def account_event(contact, event, meta_event_id:, occurred_at:, value: nil, currency: nil, predicted_ltv: nil) # rubocop:disable Metrics/ParameterLists
+    return unless account_event_eligible?(contact, event, occurred_at)
+
+    options = { 'event_id' => meta_event_id, 'currency' => currency, 'predicted_ltv' => predicted_ltv,
+                'click_id_only' => true }.compact
+    MetaConversions::SendEventJob.set(wait: ENQUEUE_DELAY)
+                                 .perform_later(contact.id, event, event, value, occurred_at.to_i, options)
+  rescue StandardError => e
+    Rails.logger.error("MetaConversions::Tracker #{event} for contact #{contact&.id} not queued: #{e.message}")
+  end
+
+  def account_event_eligible?(contact, event, occurred_at)
+    return false unless MetaConversions::Config.enabled?
+    return false if contact.nil? || sent?(contact, event) || occurred_at < MAX_EVENT_AGE.ago
+
+    MetaConversions::Identity.new(contact).ctwa_clid.present?
+  end
+
   def track(contact, event, key, occurred_at:, value: nil)
     return unless eligible?(contact, key, occurred_at)
 

@@ -10,7 +10,11 @@
 module MetaConversions::Config
   module_function
 
-  DEFAULT_EVENT_NAMES = { 'lead' => 'LeadSubmitted', 'qualified' => 'QualifiedLead', 'purchase' => 'Purchase' }.freeze
+  # registration/trial/subscription come from SaaS account events (SaasAccounts::EventService).
+  DEFAULT_EVENT_NAMES = {
+    'lead' => 'LeadSubmitted', 'qualified' => 'QualifiedLead', 'purchase' => 'Purchase',
+    'registration' => 'CompleteRegistration', 'trial' => 'StartTrial', 'subscription' => 'Purchase'
+  }.freeze
 
   def enabled?
     stored = integration

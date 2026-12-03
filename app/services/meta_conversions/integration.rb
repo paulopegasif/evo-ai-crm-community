@@ -8,7 +8,7 @@
 class MetaConversions::Integration
   APP_ID = 'meta_conversions'
   TOKEN_SOURCES = %w[own meta_ads].freeze
-  EVENTS = %w[lead qualified purchase].freeze
+  EVENTS = %w[lead qualified purchase registration trial subscription].freeze
   STATUS_CONNECTED = 'connected'
   STATUS_ERROR = 'error'
 

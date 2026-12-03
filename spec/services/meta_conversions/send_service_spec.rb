@@ -61,4 +61,31 @@ RSpec.describe MetaConversions::SendService do
     settings['META_CAPI_ENABLED'] = nil
     expect(service.perform).to eq(:disabled)
   end
+
+  it 'uses the SaaS event id and sends value, currency and predicted LTV for account events' do
+    service = described_class.new(contact: contact, event: 'trial', key: 'trial', value: 97, event_time: 1_763_000_000,
+                                  options: { 'event_id' => 'StartTrial:abc', 'predicted_ltv' => 1164,
+                                             'click_id_only' => true })
+    stub = stub_request(:post, url).with(
+      body: {
+        data: [{
+          event_name: 'StartTrial', event_time: 1_763_000_000, event_id: 'StartTrial:abc',
+          action_source: 'business_messaging', messaging_channel: 'whatsapp',
+          user_data: { whatsapp_business_account_id: '222', ctwa_clid: 'ARAk-click' },
+          custom_data: { currency: 'BRL', value: 97.0, predicted_ltv: 1164.0 }
+        }]
+      }.to_json
+    ).to_return(status: 200, body: { events_received: 1 }.to_json, headers: { 'Content-Type' => 'application/json' })
+
+    expect(service.perform).to eq(:sent)
+    expect(stub).to have_been_requested
+  end
+
+  it 'does not fall back to the hashed phone for account events' do
+    settings['META_CAPI_PAGE_ID'] = '333'
+    contact.update_columns(additional_attributes: {}) # rubocop:disable Rails/SkipsModelValidations
+    service = described_class.new(contact: contact, event: 'subscription', key: 'subscription', value: 97,
+                                  event_time: 1_763_000_000, options: { 'click_id_only' => true })
+    expect(service.perform).to eq(:no_identity)
+  end
 end
