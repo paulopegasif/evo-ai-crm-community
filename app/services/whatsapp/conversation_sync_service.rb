@@ -283,6 +283,27 @@ class Whatsapp::ConversationSyncService
 
     message.save!
     Rails.logger.info "[WHATSAPP] Echo message synced: #{echo_data[:id]}"
+
+    mark_conversation_read_until(conversation, external_timestamp)
+  end
+
+  # Meta sends no webhook when a chat is only opened on the phone, so a reply
+  # from the WhatsApp Business App is the one signal that the agent has read it.
+  # Uses the reply time (not now) and never moves backwards: messages received
+  # after the reply stay unread even if the echo arrives late or out of order.
+  def mark_conversation_read_until(conversation, replied_at)
+    seen = { agent_last_seen_at: replied_at }
+    seen[:assignee_last_seen_at] = replied_at if conversation.assignee_id.present?
+
+    # rubocop:disable Rails/SkipsModelValidations
+    updated = Conversation.where(id: conversation.id)
+                          .where('agent_last_seen_at IS NULL OR agent_last_seen_at < ?', replied_at)
+                          .update_all(seen)
+    # rubocop:enable Rails/SkipsModelValidations
+    return if updated.zero?
+
+    # Clears the unread badge on CRM tabs that are already open.
+    Rails.configuration.dispatcher.dispatch(Events::Types::CONVERSATION_READ, Time.zone.now, conversation: conversation.reload)
   end
 
   def attach_echo_media_content(message, echo_data)
