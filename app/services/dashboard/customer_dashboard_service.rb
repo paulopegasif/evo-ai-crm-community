@@ -59,12 +59,12 @@ module Dashboard
     end
 
     def build_follow_ups
-      tasks = scoped_pipeline_tasks.where(task_type: PipelineTask.task_types[:follow_up])
+      tasks = scoped_pipeline_tasks.where(task_type: Task.task_types[:follow_up])
 
       {
-        sent: tasks.completed.count,
-        pending: tasks.pending.count,
-        overdue: tasks.overdue.count
+        sent: tasks.done.count,
+        pending: tasks.open_tasks.where('tasks.due_date IS NULL OR tasks.due_date >= ?', Time.current).count,
+        overdue: tasks.past_due.count
       }
     end
 
@@ -358,7 +358,7 @@ module Dashboard
     end
 
     def scoped_pipeline_tasks
-      @scoped_pipeline_tasks ||= @filters.pipeline_tasks_scope(PipelineTask.all)
+      @scoped_pipeline_tasks ||= @filters.pipeline_tasks_scope(Task.all)
     end
 
     def scoped_messages

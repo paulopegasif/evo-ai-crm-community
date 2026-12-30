@@ -1,98 +1,92 @@
 # frozen_string_literal: true
 
-# PipelineTaskSerializer - Optimized serialization for PipelineTask resources
+# Serialização da API legada das tarefas de card (D9): mesmo JSON de antes da migração
+# para o sistema de tarefas, mais alguns campos novos (space_id, reference, assignees).
 #
-# Plain Ruby module for Oj direct serialization
-#
-# Usage:
-#   PipelineTaskSerializer.serialize(@pipeline_task, include_parent: true, include_subtasks: true)
-#
+#   PipelineTaskSerializer.serialize(task, include_parent: true, include_subtasks: true)
 module PipelineTaskSerializer
   extend self
 
-  # Serialize single PipelineTask
-  #
-  # @param pipeline_task [PipelineTask] PipelineTask to serialize
-  # @param options [Hash] Serialization options
-  # @option options [Boolean] :include_pipeline_item Include pipeline item details
-  # @option options [Boolean] :include_parent Include parent task info
-  # @option options [Boolean] :include_subtasks Include subtasks recursively
-  #
-  # @return [Hash] Serialized pipeline task ready for Oj
-  #
+  def legacy_status(task)
+    case task.status_category
+    when 'done' then 'completed'
+    when 'cancelled' then 'cancelled'
+    else task.overdue? ? 'overdue' : 'pending'
+    end
+  end
+
   # rubocop:disable Metrics/AbcSize, Metrics/MethodLength
-  def serialize(pipeline_task, include_pipeline_item: false, include_parent: false, include_subtasks: false)
+  def serialize(task, include_pipeline_item: false, include_parent: false, include_subtasks: false)
+    assignees = task.assignees.to_a
+    subtasks = task.subtasks.to_a
     result = {
-      id: pipeline_task.id,
-      pipeline_item_id: pipeline_task.pipeline_item_id,
-      title: pipeline_task.title,
-      description: pipeline_task.description,
-      task_type: pipeline_task.task_type,
-      status: pipeline_task.status,
-      priority: pipeline_task.priority,
-      due_date: pipeline_task.due_date&.iso8601,
-      assigned_to_id: pipeline_task.assigned_to_id,
-      completed_at: pipeline_task.completed_at&.iso8601,
-      created_at: pipeline_task.created_at&.iso8601,
-      updated_at: pipeline_task.updated_at&.iso8601,
-      
-      # Hierarchy fields
-      parent_task_id: pipeline_task.parent_task_id,
-      position: pipeline_task.position,
-      depth: pipeline_task.depth,
-      is_root: pipeline_task.root_task?,
-      has_subtasks: pipeline_task.has_subtasks?,
-      subtask_count: pipeline_task.subtask_count,
-      completion_percentage: pipeline_task.completion_percentage,
-      
-      # Computed fields
-      overdue: pipeline_task.overdue?,
-      due_soon: pipeline_task.due_soon?,
-      days_until_due: pipeline_task.days_until_due,
-      hours_until_due: pipeline_task.hours_until_due,
-      
-      # Related objects
-      created_by: UserSerializer.serialize(pipeline_task.created_by),
-      assigned_to: pipeline_task.assigned_to.present? ? UserSerializer.serialize(pipeline_task.assigned_to) : nil,
-      metadata: pipeline_task.metadata
+      id: task.id,
+      pipeline_item_id: task.pipeline_item_id,
+      space_id: task.space_id,
+      reference: task.reference,
+      title: task.title,
+      description: task.body_text,
+      task_type: task.task_type,
+      status: legacy_status(task),
+      status_id: task.status_id,
+      status_name: task.status&.name,
+      status_category: task.status_category,
+      priority: task.priority&.key || 'low',
+      due_date: task.due_date&.iso8601,
+      assigned_to_id: assignees.first&.id,
+      completed_at: task.completed_at&.iso8601,
+      created_at: task.created_at&.iso8601,
+      updated_at: task.updated_at&.iso8601,
+
+      parent_task_id: task.parent_task_id,
+      position: task.position,
+      depth: task.depth,
+      is_root: task.root_task?,
+      has_subtasks: subtasks.any?,
+      subtask_count: subtasks.size,
+      completion_percentage: completion(task, subtasks),
+
+      overdue: task.overdue?,
+      due_soon: task.due_soon?,
+      days_until_due: task.days_until_due,
+      hours_until_due: task.due_date ? ((task.due_date - Time.current) / 1.hour).round(1) : nil,
+
+      created_by: UserSerializer.serialize(task.created_by),
+      assigned_to: assignees.first ? UserSerializer.serialize(assignees.first) : nil,
+      assignees: assignees.map { |u| UserSerializer.serialize(u) },
+      metadata: task.metadata
     }
-    
-    # Include parent task info
-    if include_parent && pipeline_task.association(:parent_task).loaded? && pipeline_task.parent_task.present?
+
+    if include_parent && task.parent_task.present?
       result[:parent_task] = {
-        id: pipeline_task.parent_task.id,
-        title: pipeline_task.parent_task.title,
-        status: pipeline_task.parent_task.status,
-        due_date: pipeline_task.parent_task.due_date&.iso8601
+        id: task.parent_task.id,
+        title: task.parent_task.title,
+        status: legacy_status(task.parent_task),
+        due_date: task.parent_task.due_date&.iso8601
       }
     end
-    
-    # Include subtasks recursively
-    if include_subtasks && pipeline_task.association(:subtasks).loaded? && pipeline_task.has_subtasks?
-      result[:subtasks] = pipeline_task.subtasks.map do |subtask|
-        serialize(subtask, include_subtasks: true)
-      end
-    end
-    
-    # Include pipeline item
-    if include_pipeline_item && pipeline_task.pipeline_item.present?
-      result[:pipeline_item] = PipelineItemSerializer.serialize(pipeline_task.pipeline_item)
-    end
-    
+
+    result[:subtasks] = subtasks.map { |s| serialize(s, include_subtasks: true) } if include_subtasks && subtasks.any?
+    result[:pipeline_item] = PipelineItemSerializer.serialize(task.pipeline_item) if include_pipeline_item && task.pipeline_item
+
     result.compact
   end
   # rubocop:enable Metrics/AbcSize, Metrics/MethodLength
 
-  # Serialize collection of PipelineTasks
-  #
-  # @param pipeline_tasks [Array<PipelineTask>, ActiveRecord::Relation]
-  # @param options [Hash] Same options as serialize method
-  #
-  # @return [Array<Hash>] Array of serialized pipeline tasks
-  #
-  def serialize_collection(pipeline_tasks, **options)
-    return [] unless pipeline_tasks
+  def serialize_collection(tasks, **options)
+    return [] unless tasks
 
-    pipeline_tasks.map { |task| serialize(task, **options) }
+    tasks.map { |task| serialize(task, **options) }
+  end
+
+  private
+
+  def completion(task, subtasks)
+    return 100 if task.category_done?
+
+    counted = subtasks.reject(&:category_cancelled?)
+    return 0 if counted.empty?
+
+    ((counted.count(&:category_done?).to_f / counted.size) * 100).round
   end
 end

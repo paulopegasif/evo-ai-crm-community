@@ -24,6 +24,7 @@ RSpec.describe Api::V1::GlobalConfigController, type: :controller do
         hasFacebookConfig hasWhatsappConfig hasInstagramConfig
         hasEvolutionConfig hasEvolutionGoConfig hasTwitterConfig
         openaiConfigured enableAccountSignup recaptchaSiteKey clarityProjectId
+        hasEvolutionHubConfig evolutionHubEnabled hubAllowExistingChannels tasksEnabled
       ]
 
       # Exhaustive match — a drift that adds an unintended key (e.g. accidentally

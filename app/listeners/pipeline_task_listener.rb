@@ -4,14 +4,7 @@ class PipelineTaskListener < BaseListener
 
     return unless task
 
-    # Send assignment notification
-    if task.assigned_to.present?
-      PipelineTasks::NotificationService.new(
-        task: task,
-        notification_type: :pipeline_task_assigned
-      ).perform
-    end
-
+    # Notificação de atribuição: Tasks::Assignee (after_create_commit) → Tasks::Notifier.
     # Dispatch webhook event
     dispatch_webhook_event('pipeline_task.created', task)
   end
@@ -21,15 +14,7 @@ class PipelineTaskListener < BaseListener
 
     return unless task
 
-    # Send completion notification to creator if different from completer
-    completed_by_id = task.metadata['completed_by_id']
-    if task.created_by_id != completed_by_id && completed_by_id.present?
-      PipelineTasks::NotificationService.new(
-        task: task,
-        notification_type: :pipeline_task_completed
-      ).perform
-    end
-
+    # Notificação aos seguidores: TaskListener#task_status_changed.
     # Dispatch webhook event
     dispatch_webhook_event('pipeline_task.completed', task)
   end
@@ -82,10 +67,13 @@ class PipelineTaskListener < BaseListener
       pipeline_item_id: task.pipeline_item_id,
       title: task.title,
       task_type: task.task_type,
-      status: task.status,
-      priority: task.priority,
+      status: PipelineTaskSerializer.legacy_status(task),
+      priority: task.priority&.key,
       due_date: task.due_date,
-      assigned_to_id: task.assigned_to_id,
+      assigned_to_id: task.assignees.first&.id,
+      assignee_ids: task.assignees.map(&:id),
+      space_id: task.space_id,
+      reference: task.reference,
       created_at: task.created_at,
       completed_at: task.completed_at
     }

@@ -66,12 +66,12 @@ RSpec.describe 'Enum positional syntax (EVO-2007)', type: :model do
   end
 
   describe 'prefixed enums (_prefix -> prefix: regression)' do
-    it 'generates PipelineTask task_type_/status_/priority_ methods that answer correctly' do
-      task = PipelineTask.new(task_type: :call, status: :pending, priority: :urgent)
+    it 'generates Task task_type_/category_ methods that answer correctly' do
+      task = Task.new(task_type: :call, status_category: :in_progress)
       expect(task.task_type_call?).to be(true)
       expect(task.task_type_email?).to be(false)
-      expect(task.status_pending?).to be(true)
-      expect(task.priority_urgent?).to be(true)
+      expect(task.category_in_progress?).to be(true)
+      expect(task.category_done?).to be(false)
     end
 
     it 'generates Pipeline methods with the :visibility prefix' do

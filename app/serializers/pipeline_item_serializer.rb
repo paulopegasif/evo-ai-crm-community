@@ -28,23 +28,22 @@ module PipelineItemSerializer
     ids = items.map(&:id)
     return {} if ids.empty?
 
-    # status is an integer-backed enum, but Rails (7.1) returns the string label
-    # as the group key here (verified against prod: keys are ["<uuid>", "pending"]).
-    # Key the lookups by label string accordingly.
-    by_status = PipelineTask.where(pipeline_item_id: ids).group(:pipeline_item_id, :status).count
-    totals    = PipelineTask.where(pipeline_item_id: ids).group(:pipeline_item_id).count
-    due_soon  = PipelineTask.where(pipeline_item_id: ids)
-                            .where('due_date > ? AND due_date <= ?', Time.current, 1.hour.from_now)
-                            .group(:pipeline_item_id).count
+    # Contadores por grupo de status (D2): "overdue" = aberta com entrega no passado,
+    # "pending" = aberta e não vencida. Uma única consulta agrupada.
+    now = Time.current
+    rows = Task.where(pipeline_item_id: ids).group(:pipeline_item_id).pluck(
+      :pipeline_item_id,
+      Arel.sql('COUNT(*)'),
+      Arel.sql("COUNT(*) FILTER (WHERE status_category IN (0, 4) AND (due_date IS NULL OR due_date >= #{Task.connection.quote(now)}))"),
+      Arel.sql("COUNT(*) FILTER (WHERE status_category IN (0, 4) AND due_date < #{Task.connection.quote(now)})"),
+      Arel.sql("COUNT(*) FILTER (WHERE status_category IN (0, 4) AND due_date > #{Task.connection.quote(now)} " \
+               "AND due_date <= #{Task.connection.quote(1.hour.since(now))})"),
+      Arel.sql('COUNT(*) FILTER (WHERE status_category = 1)')
+    ).to_h { |id, total, pending, overdue, due_soon, done| [id, [total, pending, overdue, due_soon, done]] }
 
     ids.index_with do |id|
-      {
-        pending: by_status.fetch([id, 'pending'], 0),
-        overdue: by_status.fetch([id, 'overdue'], 0),
-        due_soon: due_soon.fetch(id, 0),
-        completed: by_status.fetch([id, 'completed'], 0),
-        total: totals.fetch(id, 0)
-      }
+      total, pending, overdue, due_soon, done = rows.fetch(id, [0, 0, 0, 0, 0])
+      { pending: pending, overdue: overdue, due_soon: due_soon, completed: done, total: total }
     end
   end
 

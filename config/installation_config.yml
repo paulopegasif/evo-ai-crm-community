@@ -662,3 +662,11 @@
   type: text
 ## ------ End Frontend Runtime Configuration ------ ##
 
+
+## ------ Gestão de tarefas e projetos ------ ##
+- name: TASKS_ENABLED
+  display_title: 'Tasks & Projects Enabled'
+  value: false
+  locked: false
+  description: 'When true, enables spaces, projects and standalone tasks (api/v1/tasks/*) and the Tasks menu. Pipeline card tasks work regardless.'
+  type: boolean

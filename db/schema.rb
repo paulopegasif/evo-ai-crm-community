@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[7.1].define(version: 2026_11_25_120100) do
+ActiveRecord::Schema[7.1].define(version: 2026_12_29_120100) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_stat_statements"
   enable_extension "pg_trgm"
@@ -954,34 +954,6 @@ ActiveRecord::Schema[7.1].define(version: 2026_11_25_120100) do
     t.index ["pipeline_id"], name: "index_pipeline_stages_on_pipeline_id"
   end
 
-  create_table "pipeline_tasks", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
-    t.uuid "pipeline_item_id", null: false
-    t.uuid "created_by_id", null: false
-    t.uuid "assigned_to_id"
-    t.string "title", limit: 255, null: false
-    t.text "description"
-    t.datetime "due_date"
-    t.integer "task_type", default: 0, null: false
-    t.integer "status", default: 0, null: false
-    t.integer "priority", default: 0, null: false
-    t.datetime "completed_at"
-    t.jsonb "metadata", default: {}
-    t.datetime "created_at", null: false
-    t.datetime "updated_at", null: false
-    t.uuid "parent_task_id"
-    t.integer "position", default: 0, null: false
-    t.integer "depth", default: 0, null: false
-    t.index ["assigned_to_id", "status", "due_date"], name: "index_pipeline_tasks_on_assigned_to_id_and_status_and_due_date"
-    t.index ["created_by_id"], name: "index_pipeline_tasks_on_created_by_id"
-    t.index ["due_date"], name: "index_pipeline_tasks_on_due_date"
-    t.index ["parent_task_id", "position"], name: "index_pipeline_tasks_on_parent_task_id_and_position"
-    t.index ["parent_task_id"], name: "index_pipeline_tasks_on_parent_task_id"
-    t.index ["pipeline_item_id", "parent_task_id"], name: "index_pipeline_tasks_on_pipeline_item_id_and_parent_task_id"
-    t.index ["pipeline_item_id", "status"], name: "index_pipeline_tasks_on_pipeline_item_id_and_status"
-    t.index ["pipeline_item_id"], name: "index_pipeline_tasks_on_pipeline_item_id"
-    t.index ["status", "due_date"], name: "index_pipeline_tasks_on_pending_status_and_due_date", where: "(status = 0)"
-  end
-
   create_table "pipelines", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
     t.uuid "created_by_id", null: false
     t.string "name", null: false
@@ -1275,6 +1247,266 @@ ActiveRecord::Schema[7.1].define(version: 2026_11_25_120100) do
     t.index ["name"], name: "index_tags_on_name", unique: true
   end
 
+  create_table "task_activities", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.uuid "task_id", null: false
+    t.uuid "actor_id"
+    t.string "action", limit: 40, null: false
+    t.jsonb "changes_data", default: {}, null: false
+    t.datetime "created_at", null: false
+    t.index ["task_id", "created_at"], name: "index_task_activities_on_task_id_and_created_at"
+  end
+
+  create_table "task_assignees", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.uuid "task_id", null: false
+    t.uuid "user_id", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["task_id", "user_id"], name: "index_task_assignees_on_task_id_and_user_id", unique: true
+    t.index ["user_id"], name: "index_task_assignees_on_user_id"
+  end
+
+  create_table "task_comments", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.uuid "task_id", null: false
+    t.uuid "author_id"
+    t.uuid "parent_id"
+    t.jsonb "body", default: {}, null: false
+    t.text "body_text"
+    t.datetime "edited_at"
+    t.datetime "deleted_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["author_id"], name: "index_task_comments_on_author_id"
+    t.index ["parent_id"], name: "index_task_comments_on_parent_id"
+    t.index ["task_id"], name: "index_task_comments_on_task_id"
+  end
+
+  create_table "task_dependencies", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.uuid "blocker_id", null: false
+    t.uuid "blocked_id", null: false
+    t.uuid "created_by_id"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["blocked_id"], name: "index_task_dependencies_on_blocked_id"
+    t.index ["blocker_id", "blocked_id"], name: "index_task_dependencies_on_blocker_id_and_blocked_id", unique: true
+    t.index ["blocker_id"], name: "index_task_dependencies_on_blocker_id"
+  end
+
+  create_table "task_field_definitions", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.uuid "space_id", null: false
+    t.integer "target", default: 0, null: false
+    t.string "name", limit: 80, null: false
+    t.integer "field_type", null: false
+    t.jsonb "options", default: [], null: false
+    t.integer "position", default: 0, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["space_id", "target", "position"], name: "idx_on_space_id_target_position_140d4dadea"
+    t.index ["space_id"], name: "index_task_field_definitions_on_space_id"
+  end
+
+  create_table "task_followers", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.uuid "task_id", null: false
+    t.uuid "user_id", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["task_id", "user_id"], name: "index_task_followers_on_task_id_and_user_id", unique: true
+    t.index ["user_id"], name: "index_task_followers_on_user_id"
+  end
+
+  create_table "task_links", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.uuid "task_id", null: false
+    t.string "linkable_type", null: false
+    t.uuid "linkable_id", null: false
+    t.uuid "created_by_id"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["linkable_type", "linkable_id"], name: "index_task_links_on_linkable_type_and_linkable_id"
+    t.index ["task_id", "linkable_type", "linkable_id"], name: "index_task_links_unique", unique: true
+    t.index ["task_id"], name: "index_task_links_on_task_id"
+  end
+
+  create_table "task_mention_marks", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.string "source_type", null: false
+    t.uuid "source_id", null: false
+    t.uuid "user_id", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["source_type", "source_id", "user_id"], name: "index_task_mention_marks_unique", unique: true
+    t.index ["user_id"], name: "index_task_mention_marks_on_user_id"
+  end
+
+  create_table "task_priorities", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.uuid "space_id", null: false
+    t.string "name", limit: 60, null: false
+    t.string "color", limit: 32
+    t.integer "weight", default: 0, null: false
+    t.string "key", limit: 20
+    t.integer "position", default: 0, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["space_id", "position"], name: "index_task_priorities_on_space_id_and_position"
+    t.index ["space_id"], name: "index_task_priorities_on_space_id"
+  end
+
+  create_table "task_project_members", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.uuid "project_id", null: false
+    t.uuid "user_id", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["project_id", "user_id"], name: "index_task_project_members_on_project_id_and_user_id", unique: true
+    t.index ["project_id"], name: "index_task_project_members_on_project_id"
+    t.index ["user_id"], name: "index_task_project_members_on_user_id"
+  end
+
+  create_table "task_projects", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.uuid "space_id", null: false
+    t.string "name", limit: 255, null: false
+    t.string "icon", limit: 64
+    t.uuid "status_id", null: false
+    t.integer "status_category", default: 0, null: false
+    t.uuid "priority_id"
+    t.uuid "owner_id"
+    t.uuid "created_by_id"
+    t.date "start_date"
+    t.date "due_date"
+    t.jsonb "body"
+    t.text "body_text"
+    t.jsonb "custom_fields", default: {}, null: false
+    t.integer "position", default: 0, null: false
+    t.integer "lock_version", default: 0, null: false
+    t.datetime "archived_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["custom_fields"], name: "index_task_projects_on_custom_fields", opclass: :jsonb_path_ops, using: :gin
+    t.index ["owner_id"], name: "index_task_projects_on_owner_id"
+    t.index ["priority_id"], name: "index_task_projects_on_priority_id"
+    t.index ["space_id"], name: "index_task_projects_on_space_id"
+    t.index ["status_id"], name: "index_task_projects_on_status_id"
+  end
+
+  create_table "task_space_members", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.uuid "space_id", null: false
+    t.uuid "user_id", null: false
+    t.integer "role", default: 1, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["space_id", "user_id"], name: "index_task_space_members_on_space_id_and_user_id", unique: true
+    t.index ["space_id"], name: "index_task_space_members_on_space_id"
+    t.index ["user_id"], name: "index_task_space_members_on_user_id"
+  end
+
+  create_table "task_spaces", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.string "name", limit: 120, null: false
+    t.string "icon", limit: 64
+    t.string "color", limit: 32
+    t.text "description"
+    t.string "prefix", limit: 6, null: false
+    t.integer "visibility", default: 0, null: false
+    t.boolean "is_default", default: false, null: false
+    t.integer "next_number", default: 1, null: false
+    t.integer "position", default: 0, null: false
+    t.uuid "created_by_id"
+    t.datetime "archived_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["is_default"], name: "index_task_spaces_on_is_default", unique: true, where: "is_default"
+    t.index ["prefix"], name: "index_task_spaces_on_prefix", unique: true
+  end
+
+  create_table "task_statuses", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.uuid "space_id", null: false
+    t.integer "scope", default: 0, null: false
+    t.string "name", limit: 60, null: false
+    t.string "color", limit: 32
+    t.integer "category", default: 0, null: false
+    t.integer "position", default: 0, null: false
+    t.boolean "is_default", default: false, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["space_id", "scope", "position"], name: "index_task_statuses_on_space_id_and_scope_and_position"
+    t.index ["space_id", "scope"], name: "index_task_statuses_one_default", unique: true, where: "is_default"
+    t.index ["space_id"], name: "index_task_statuses_on_space_id"
+  end
+
+  create_table "task_templates", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.uuid "space_id", null: false
+    t.integer "kind", default: 0, null: false
+    t.string "name", limit: 120, null: false
+    t.text "description"
+    t.jsonb "payload", default: {}, null: false
+    t.boolean "is_default", default: false, null: false
+    t.uuid "created_by_id"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["space_id", "kind"], name: "index_task_templates_on_space_id_and_kind"
+    t.index ["space_id"], name: "index_task_templates_on_space_id"
+  end
+
+  create_table "task_views", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.uuid "space_id"
+    t.uuid "project_id"
+    t.uuid "owner_id"
+    t.string "name", limit: 80, null: false
+    t.integer "view_type", default: 0, null: false
+    t.boolean "shared", default: false, null: false
+    t.boolean "is_default", default: false, null: false
+    t.jsonb "config", default: {}, null: false
+    t.integer "position", default: 0, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["owner_id"], name: "index_task_views_on_owner_id"
+    t.index ["project_id"], name: "index_task_views_on_project_id"
+    t.index ["space_id"], name: "index_task_views_on_space_id"
+  end
+
+  create_table "tasks", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.uuid "pipeline_item_id"
+    t.uuid "created_by_id", null: false
+    t.string "title", limit: 255, null: false
+    t.datetime "due_date"
+    t.integer "task_type"
+    t.datetime "completed_at"
+    t.jsonb "metadata", default: {}
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.uuid "parent_task_id"
+    t.integer "position", default: 0, null: false
+    t.integer "depth", default: 0, null: false
+    t.uuid "space_id", null: false
+    t.uuid "project_id"
+    t.uuid "status_id", null: false
+    t.integer "status_category", default: 0, null: false
+    t.uuid "priority_id"
+    t.integer "number", null: false
+    t.uuid "requester_id"
+    t.datetime "start_date"
+    t.boolean "all_day", default: false, null: false
+    t.decimal "estimate_hours", precision: 8, scale: 2
+    t.jsonb "body"
+    t.text "body_text"
+    t.jsonb "custom_fields", default: {}, null: false
+    t.jsonb "recurrence"
+    t.uuid "recurrence_source_id"
+    t.uuid "template_id"
+    t.integer "lock_version", default: 0, null: false
+    t.index ["body_text"], name: "index_tasks_on_body_text_trgm", opclass: :gin_trgm_ops, using: :gin
+    t.index ["created_by_id"], name: "index_tasks_on_created_by_id"
+    t.index ["custom_fields"], name: "index_tasks_on_custom_fields", opclass: :jsonb_path_ops, using: :gin
+    t.index ["due_date"], name: "index_tasks_on_due_date"
+    t.index ["parent_task_id", "position"], name: "index_tasks_on_parent_task_id_and_position"
+    t.index ["parent_task_id"], name: "index_tasks_on_parent_task_id"
+    t.index ["pipeline_item_id", "parent_task_id"], name: "index_tasks_on_pipeline_item_id_and_parent_task_id"
+    t.index ["pipeline_item_id", "status_category"], name: "index_tasks_on_pipeline_item_id_and_status_category"
+    t.index ["pipeline_item_id"], name: "index_tasks_on_pipeline_item_id"
+    t.index ["project_id"], name: "index_tasks_on_project_id"
+    t.index ["recurrence_source_id"], name: "index_tasks_on_recurrence_source_id", unique: true
+    t.index ["space_id", "number"], name: "index_tasks_on_space_id_and_number", unique: true
+    t.index ["space_id", "status_category"], name: "index_tasks_on_space_id_and_status_category"
+    t.index ["status_category", "due_date"], name: "index_tasks_open_by_due_date", where: "(status_category = ANY (ARRAY[0, 4]))"
+    t.index ["status_id"], name: "index_tasks_on_status_id"
+    t.index ["title"], name: "index_tasks_on_title_trgm", opclass: :gin_trgm_ops, using: :gin
+  end
+
   create_table "team_members", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
     t.uuid "team_id", null: false
     t.uuid "user_id", null: false
@@ -1425,8 +1657,6 @@ ActiveRecord::Schema[7.1].define(version: 2026_11_25_120100) do
   add_foreign_key "pipeline_items", "pipeline_stages"
   add_foreign_key "pipeline_items", "pipelines"
   add_foreign_key "pipeline_service_definitions", "pipelines"
-  add_foreign_key "pipeline_tasks", "pipeline_items"
-  add_foreign_key "pipeline_tasks", "pipeline_tasks", column: "parent_task_id"
   add_foreign_key "product_variants", "products", on_delete: :cascade
   add_foreign_key "role_permissions_actions", "roles"
   add_foreign_key "scheduled_action_execution_logs", "scheduled_actions"
@@ -1438,6 +1668,41 @@ ActiveRecord::Schema[7.1].define(version: 2026_11_25_120100) do
   add_foreign_key "stage_movements", "pipeline_items"
   add_foreign_key "stage_movements", "pipeline_stages", column: "from_stage_id"
   add_foreign_key "stage_movements", "pipeline_stages", column: "to_stage_id"
+  add_foreign_key "task_activities", "tasks", on_delete: :cascade
+  add_foreign_key "task_assignees", "tasks", on_delete: :cascade
+  add_foreign_key "task_assignees", "users", on_delete: :cascade
+  add_foreign_key "task_comments", "task_comments", column: "parent_id", on_delete: :cascade
+  add_foreign_key "task_comments", "tasks", on_delete: :cascade
+  add_foreign_key "task_comments", "users", column: "author_id", on_delete: :nullify
+  add_foreign_key "task_dependencies", "tasks", column: "blocked_id", on_delete: :cascade
+  add_foreign_key "task_dependencies", "tasks", column: "blocker_id", on_delete: :cascade
+  add_foreign_key "task_field_definitions", "task_spaces", column: "space_id", on_delete: :cascade
+  add_foreign_key "task_followers", "tasks", on_delete: :cascade
+  add_foreign_key "task_followers", "users", on_delete: :cascade
+  add_foreign_key "task_links", "tasks", on_delete: :cascade
+  add_foreign_key "task_mention_marks", "users", on_delete: :cascade
+  add_foreign_key "task_priorities", "task_spaces", column: "space_id", on_delete: :cascade
+  add_foreign_key "task_project_members", "task_projects", column: "project_id", on_delete: :cascade
+  add_foreign_key "task_project_members", "users", on_delete: :cascade
+  add_foreign_key "task_projects", "task_priorities", column: "priority_id", on_delete: :nullify
+  add_foreign_key "task_projects", "task_spaces", column: "space_id"
+  add_foreign_key "task_projects", "task_statuses", column: "status_id"
+  add_foreign_key "task_projects", "users", column: "owner_id", on_delete: :nullify
+  add_foreign_key "task_space_members", "task_spaces", column: "space_id", on_delete: :cascade
+  add_foreign_key "task_space_members", "users", on_delete: :cascade
+  add_foreign_key "task_statuses", "task_spaces", column: "space_id", on_delete: :cascade
+  add_foreign_key "task_templates", "task_spaces", column: "space_id", on_delete: :cascade
+  add_foreign_key "task_views", "task_projects", column: "project_id", on_delete: :cascade
+  add_foreign_key "task_views", "task_spaces", column: "space_id", on_delete: :cascade
+  add_foreign_key "task_views", "users", column: "owner_id", on_delete: :cascade
+  add_foreign_key "tasks", "pipeline_items"
+  add_foreign_key "tasks", "task_priorities", column: "priority_id", on_delete: :nullify
+  add_foreign_key "tasks", "task_projects", column: "project_id", on_delete: :nullify
+  add_foreign_key "tasks", "task_spaces", column: "space_id"
+  add_foreign_key "tasks", "task_statuses", column: "status_id"
+  add_foreign_key "tasks", "tasks", column: "parent_task_id"
+  add_foreign_key "tasks", "tasks", column: "recurrence_source_id", on_delete: :nullify
+  add_foreign_key "tasks", "users", column: "requester_id", on_delete: :nullify
   add_foreign_key "user_roles", "roles"
   add_foreign_key "user_roles", "users"
   add_foreign_key "user_roles", "users", column: "granted_by_id"

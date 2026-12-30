@@ -5,7 +5,7 @@ class Pipelines::CheckOverdueTasksJob < ApplicationJob
     Rails.logger.info '[CheckOverdueTasksJob] Starting overdue tasks check...'
 
     # Find all pending tasks that are past due
-    overdue_tasks = PipelineTask.pending.past_due
+    overdue_tasks = Task.past_due.includes(:assignees, :space)
 
     Rails.logger.info "[CheckOverdueTasksJob] Found #{overdue_tasks.count} overdue tasks"
 
@@ -19,9 +19,7 @@ class Pipelines::CheckOverdueTasksJob < ApplicationJob
   private
 
   def process_overdue_task(task)
-    # Mark as overdue
-    task.mark_as_overdue
-
+    # Atraso é calculado pela data (D2): só notifica.
     # Send notification (only if not already sent today)
     unless notification_sent_today?(task)
       PipelineTasks::NotificationService.new(

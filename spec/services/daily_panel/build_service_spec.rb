@@ -75,8 +75,8 @@ RSpec.describe DailyPanel::BuildService do
     _, stages = create_sales_pipeline(user: admin)
     card = PipelineItem.create!(pipeline: stages[:new].pipeline, pipeline_stage: stages[:proposal], contact: create_contact)
     card.move_to_stage(stages[:won])
-    PipelineTask.create!(pipeline_item: card, title: 'Ligar', task_type: :follow_up, due_date: 2.days.ago,
-                         created_by: admin, assigned_to: admin)
+    Task.create!(pipeline_item: card, title: 'Ligar', task_type: :follow_up, due_date: 2.days.ago,
+                 created_by: admin, assignees: [admin])
 
     data = build(user: admin, admin_flag: true)
     expect(data[:todo][:sales_missing_amount]).to eq(1)

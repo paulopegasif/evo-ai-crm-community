@@ -3,12 +3,12 @@ Hi <%= @assignee.name %>,
 REMINDER: The following task is due soon (within 1 hour):
 
 <%= @task.title %>
-<% if @task.description.present? %>
-Description: <%= @task.description %>
+<% if @task.body_text.present? %>
+Description: <%= @task.body_text %>
 <% end %>
 
-Task Type: <%= @task.task_type.titleize %>
-Priority: <%= @task.priority.titleize %>
+Task Type: <%= @task.task_type.to_s.titleize.presence || "-" %>
+Priority: <%= @task.priority&.name || "-" %>
 Due Date: <%= @task.due_date.strftime('%B %d, %Y at %I:%M %p') %>
 Time Remaining: <%= @task.hours_until_due.abs.round %> hour(s)
 

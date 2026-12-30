@@ -85,7 +85,7 @@ RSpec.describe 'Pundit-gated create actions RBAC', type: :request do
 
       expect do
         post task_url, params: create_params, as: :json
-      end.not_to change(PipelineTask, :count)
+      end.not_to change(Task, :count)
 
       expect(response).to have_http_status(:unauthorized)
     end
@@ -95,7 +95,7 @@ RSpec.describe 'Pundit-gated create actions RBAC', type: :request do
 
       expect do
         post task_url, params: create_params, as: :json
-      end.to change(PipelineTask, :count).by(1)
+      end.to change(Task, :count).by(1)
 
       expect(response).to have_http_status(:created)
     end
