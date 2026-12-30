@@ -63,14 +63,13 @@ module AutomationRules
       assigned_to_id = params[:assigned_to_id]
       due_in = params[:due_in]
 
+      space = Tasks::Space.default_space
+      attrs = Tasks::LegacyAttributes.new(space).call(
+        title: title, description: description, task_type: task_type, priority: priority,
+        assigned_to_id: assigned_to_id, due_date: calculate_due_date(due_in)
+      )
       task = pipeline_item.tasks.create!(
-        created_by_id: User.where(type: 'SuperAdmin').first&.id,
-        assigned_to_id: assigned_to_id,
-        title: title,
-        description: description,
-        task_type: task_type,
-        due_date: calculate_due_date(due_in),
-        priority: priority
+        attrs.merge(space: space, created_by_id: User.where(type: 'SuperAdmin').first&.id)
       )
 
       Rails.logger.info "Automation Rule #{@rule.id}: Created task #{task.id} for conversation #{@conversation.id}"

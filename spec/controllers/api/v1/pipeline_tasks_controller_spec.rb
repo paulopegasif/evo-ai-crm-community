@@ -49,8 +49,8 @@ RSpec.describe Api::V1::PipelineTasksController, type: :controller do
         task = conversation.pipeline_items.first.tasks.first
         expect(task.title).to eq('Follow up with {contact.name}')
         expect(task.task_type).to eq('call')
-        expect(task.priority).to eq('high')
-        expect(task.assigned_to_id).to eq(assignee.id)
+        expect(task.priority.key).to eq('high')
+        expect(task.assignee_ids).to eq([assignee.id])
         expect(task.due_date).to be_within(1.minute).of(2.hours.from_now)
       end
 
@@ -60,7 +60,7 @@ RSpec.describe Api::V1::PipelineTasksController, type: :controller do
         expect(response).to have_http_status(:created)
         task = conversation.pipeline_items.first.tasks.first
         expect(task.task_type).to eq('call')
-        expect(task.priority).to eq('low')
+        expect(task.priority.key).to eq('low')
         expect(task.due_date).to be_nil
       end
 
@@ -90,7 +90,7 @@ RSpec.describe Api::V1::PipelineTasksController, type: :controller do
         }
 
         expect(response).to have_http_status(:created)
-        expect(conversation.pipeline_items.first.tasks.first.assigned_to_id).to be_nil
+        expect(conversation.pipeline_items.first.tasks.first.assignee_ids).to be_empty
       end
     end
 
@@ -110,6 +110,43 @@ RSpec.describe Api::V1::PipelineTasksController, type: :controller do
         post :for_conversation, params: { conversation_id: SecureRandom.uuid, title: 'x' }
 
         expect(response).not_to have_http_status(:created)
+      end
+    end
+  end
+
+  describe 'assignee_ids (vários responsáveis no modal do card)' do
+    let(:item) do
+      Pipelines::ConversationService.new(pipeline: pipeline, user: user).add_conversation(conversation, stage: stage)
+      conversation.pipeline_items.first
+    end
+    let(:ana) { User.create!(email: "ana-#{SecureRandom.hex(4)}@example.com", name: 'Ana') }
+    let(:bia) { User.create!(email: "bia-#{SecureRandom.hex(4)}@example.com", name: 'Bia') }
+
+    it 'creates a card task with several assignees' do
+      post :create, params: { pipeline_id: pipeline.id, pipeline_item_id: item.id,
+                              task: { title: 'Ligar', assignee_ids: [ana.id, bia.id] } }, as: :json
+      expect(response).to have_http_status(:created)
+      expect(item.tasks.find_by!(title: 'Ligar').assignee_ids).to contain_exactly(ana.id, bia.id)
+      expect(response.parsed_body.dig('data', 'assignees').pluck('id')).to contain_exactly(ana.id, bia.id)
+    end
+
+    context 'with an existing card task' do
+      let!(:task) do
+        space = Tasks::Space.default_space
+        item.tasks.create!(title: 'Ligar', space: space, created_by: user, task_type: 'call',
+                           status: space.default_status_for_category(:todo), assignee_ids: [ana.id, bia.id])
+      end
+
+      it 'replaces the assignees' do
+        patch :update, params: { pipeline_id: pipeline.id, id: task.id, task: { assignee_ids: [bia.id] } }, as: :json
+        expect(response).to have_http_status(:ok)
+        expect(task.reload.assignee_ids).to eq([bia.id])
+      end
+
+      it 'clears the assignees with an empty list' do
+        patch :update, params: { pipeline_id: pipeline.id, id: task.id, task: { assignee_ids: [] } }, as: :json
+        expect(response).to have_http_status(:ok)
+        expect(task.reload.assignee_ids).to be_empty
       end
     end
   end

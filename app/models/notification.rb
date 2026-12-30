@@ -38,7 +38,11 @@ class Notification < ApplicationRecord
     pipeline_task_assigned: 20,
     pipeline_task_due_soon: 21,
     pipeline_task_overdue: 22,
-    pipeline_task_completed: 23
+    pipeline_task_completed: 23,
+    task_mentioned: 24,
+    task_commented: 25,
+    task_status_changed: 26,
+    task_unblocked: 27
   }.freeze
 
   enum :notification_type, NOTIFICATION_TYPES
@@ -48,7 +52,7 @@ class Notification < ApplicationRecord
   after_destroy_commit :dispatch_destroy_event
   after_update_commit :dispatch_update_event
 
-  PRIMARY_ACTORS = ['Conversation'].freeze
+  PRIMARY_ACTORS = %w[Conversation Task].freeze
 
   def push_event_data
     # Secondary actor could be nil for cases like system assigning conversation
@@ -142,7 +146,8 @@ class Notification < ApplicationRecord
       # the last message author is misleading. Out of scope here — return nil so the
       # REST/WS payload omits sender and the UI falls back to the conversation contact.
       nil
-    when 'pipeline_task_assigned', 'pipeline_task_due_soon', 'pipeline_task_overdue', 'pipeline_task_completed'
+    when 'pipeline_task_assigned', 'pipeline_task_due_soon', 'pipeline_task_overdue', 'pipeline_task_completed',
+         'task_mentioned', 'task_commented', 'task_status_changed', 'task_unblocked'
       nil # task events have no message actor; title/preview/sender not in scope for this iteration
     end
   end

@@ -3,12 +3,12 @@ Hi <%= @assignee.name %>,
 You have been assigned a new task:
 
 <%= @task.title %>
-<% if @task.description.present? %>
-Description: <%= @task.description %>
+<% if @task.body_text.present? %>
+Description: <%= @task.body_text %>
 <% end %>
 
-Task Type: <%= @task.task_type.titleize %>
-Priority: <%= @task.priority.titleize %>
+Task Type: <%= @task.task_type.to_s.titleize.presence || "-" %>
+Priority: <%= @task.priority&.name || "-" %>
 <% if @task.due_date.present? %>
 Due Date: <%= @task.due_date.strftime('%B %d, %Y at %I:%M %p') %>
 <% end %>

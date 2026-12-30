@@ -1,10 +1,16 @@
+# API legada das tarefas de card de pipeline (D9). Servida pelo modelo Task no espaço padrão
+# "Comercial", com o mesmo JSON de antes. Não depende de TASKS_ENABLED.
 class Api::V1::PipelineTasksController < Api::V1::BaseController
+  LEGACY_INCLUDES = [:created_by, :assignees, :status, :priority, :space, :parent_task,
+                     { subtasks: [:assignees, :status, :priority, :space, :created_by,
+                                  { subtasks: %i[assignees status priority space created_by subtasks] }] }].freeze
+
   before_action :set_pipeline_item, only: [:index, :create]
   before_action :set_task, only: [:show, :update, :destroy, :complete, :cancel, :reopen, :add_subtask, :move, :reorder]
   before_action :authorize_task, only: [:update, :destroy, :complete, :cancel, :reopen, :add_subtask, :move, :reorder]
 
   def index
-    @tasks = tasks_scope.includes(:created_by, :assigned_to, :pipeline_item, :parent_task, :subtasks)
+    @tasks = tasks_scope.includes(*LEGACY_INCLUDES).order(:position, :created_at)
     
     # Filter by hierarchy level
     if params[:hierarchy].present?
@@ -40,13 +46,16 @@ class Api::V1::PipelineTasksController < Api::V1::BaseController
   end
 
   def create
-    @task = @pipeline_item.tasks.new(task_params)
+    space = Tasks::Space.default_space
+    @task = @pipeline_item.tasks.new(legacy_attrs(space).merge(space: space))
+    @task.task_type ||= 'call'
     authorize @task, policy_class: PipelineTaskPolicy unless service_authenticated?
     @task.created_by = Current.user
+    @task.actor = Current.user
 
     if @task.save
       success_response(
-        data: PipelineTaskSerializer.serialize(@task, include_parent: true),
+        data: PipelineTaskSerializer.serialize(@task.reload, include_parent: true),
         message: 'Pipeline task created successfully',
         status: :created
       )
@@ -60,17 +69,10 @@ class Api::V1::PipelineTasksController < Api::V1::BaseController
   end
 
   def update
-    if @task.status_completed?
-      error_response(
-        ApiErrorCodes::BUSINESS_RULE_VIOLATION,
-        'Cannot update completed tasks'
-      )
-      return
-    end
-    
-    if @task.update(task_params)
+    @task.actor = Current.user
+    if @task.update(legacy_attrs(@task.space))
       success_response(
-        data: PipelineTaskSerializer.serialize(@task, include_parent: true, include_subtasks: true),
+        data: PipelineTaskSerializer.serialize(@task.reload, include_parent: true, include_subtasks: true),
         message: 'Pipeline task updated successfully'
       )
     else
@@ -91,7 +93,7 @@ class Api::V1::PipelineTasksController < Api::V1::BaseController
       )
       return
     end
-    
+
     @task.destroy!
     success_response(
       data: nil,
@@ -105,17 +107,14 @@ class Api::V1::PipelineTasksController < Api::V1::BaseController
   end
 
   def add_subtask
-    subtask_params = task_params.merge(
-      parent_task_id: @task.id,
-      pipeline_item_id: @task.pipeline_item_id
-    )
-    
-    @subtask = PipelineTask.new(subtask_params)
+    @subtask = Task.new(legacy_attrs(@task.space).merge(parent_task: @task, space: @task.space))
+    @subtask.task_type ||= @task.task_type
     @subtask.created_by = Current.user
+    @subtask.actor = Current.user
 
     if @subtask.save
       success_response(
-        data: PipelineTaskSerializer.serialize(@subtask, include_parent: true),
+        data: PipelineTaskSerializer.serialize(@subtask.reload, include_parent: true),
         message: 'Subtask created successfully',
         status: :created
       )
@@ -179,83 +178,60 @@ class Api::V1::PipelineTasksController < Api::V1::BaseController
   end
 
   def complete
-    # Count descendants that will be completed
-    descendants_to_complete = @task.descendants.reject(&:status_completed?)
-    
-    if @task.mark_as_completed(Current.user)
-      task_data = PipelineTaskSerializer.serialize(
-        @task,
-        include_pipeline_item: true,
-        include_subtasks: true
-      )
-      
-      success_response(
-        data: task_data.merge(descendants_completed_count: descendants_to_complete.count),
-        message: 'Task completed successfully'
-      )
-    else
-      error_response(
-        ApiErrorCodes::VALIDATION_ERROR,
-        'Failed to complete task',
-        details: @task.errors,
-        status: :unprocessable_entity
-      )
-    end
+    descendants_to_complete = @task.descendants.count(&:open?)
+    @task.complete!(Current.user)
+    success_response(
+      data: PipelineTaskSerializer.serialize(@task.reload, include_pipeline_item: true, include_subtasks: true)
+                                  .merge(descendants_completed_count: descendants_to_complete),
+      message: 'Task completed successfully'
+    )
+  rescue ActiveRecord::RecordInvalid => e
+    error_response(ApiErrorCodes::VALIDATION_ERROR, 'Failed to complete task', details: e.record.errors,
+                                                                                status: :unprocessable_entity)
   end
 
   def cancel
-    if @task.mark_as_cancelled(Current.user)
-      success_response(
-        data: PipelineTaskSerializer.serialize(@task, include_pipeline_item: true),
-        message: 'Task cancelled successfully'
-      )
-    else
-      error_response(
-        ApiErrorCodes::VALIDATION_ERROR,
-        'Failed to cancel task',
-        details: @task.errors,
-        status: :unprocessable_entity
-      )
-    end
+    @task.cancel!(Current.user)
+    success_response(
+      data: PipelineTaskSerializer.serialize(@task.reload, include_pipeline_item: true),
+      message: 'Task cancelled successfully'
+    )
+  rescue ActiveRecord::RecordInvalid => e
+    error_response(ApiErrorCodes::VALIDATION_ERROR, 'Failed to cancel task', details: e.record.errors,
+                                                                              status: :unprocessable_entity)
   end
 
+  # Reabre só a tarefa; as subtarefas ficam como estão (tasks/task-items).
   def reopen
-    # Count descendants that will be reopened
-    descendants_to_reopen = @task.descendants.reject(&:status_pending?)
-    
-    if @task.reopen
-      task_data = PipelineTaskSerializer.serialize(
-        @task,
-        include_pipeline_item: true,
-        include_subtasks: true
-      )
-      
-      success_response(
-        data: task_data.merge(descendants_reopened_count: descendants_to_reopen.count),
-        message: 'Task reopened successfully'
-      )
-    else
-      error_response(
-        ApiErrorCodes::VALIDATION_ERROR,
-        'Failed to reopen task',
-        details: @task.errors,
-        status: :unprocessable_entity
-      )
+    if @task.open?
+      return error_response(ApiErrorCodes::VALIDATION_ERROR, 'Failed to reopen task',
+                            details: ['Task is not closed'], status: :unprocessable_entity)
     end
+
+    @task.reopen!(Current.user)
+    success_response(
+      data: PipelineTaskSerializer.serialize(@task.reload, include_pipeline_item: true, include_subtasks: true)
+                                  .merge(descendants_reopened_count: 0),
+      message: 'Task reopened successfully'
+    )
+  rescue ActiveRecord::RecordInvalid => e
+    error_response(ApiErrorCodes::VALIDATION_ERROR, 'Failed to reopen task', details: e.record.errors,
+                                                                              status: :unprocessable_entity)
   end
 
   # rubocop:disable Metrics/AbcSize
   def statistics
+    open = tasks_scope.open_tasks
     @stats = {
       total: tasks_scope.count,
-      pending: tasks_scope.pending.count,
-      completed: tasks_scope.completed.count,
-      overdue: tasks_scope.overdue.count,
-      due_today: tasks_scope.pending.due_today.count,
-      due_this_week: tasks_scope.pending.due_this_week.count,
+      pending: open.where('tasks.due_date IS NULL OR tasks.due_date >= ?', Time.current).count,
+      completed: tasks_scope.done.count,
+      overdue: tasks_scope.past_due.count,
+      due_today: open.where(due_date: Time.current.all_day).count,
+      due_this_week: open.where(due_date: Time.current.all_week).count,
       by_type: tasks_scope.group(:task_type).count,
-      by_assignee: tasks_scope.pending.group(:assigned_to_id).count,
-      by_priority: tasks_scope.pending.group(:priority).count
+      by_assignee: open.joins(:assignments).group('task_assignees.user_id').count,
+      by_priority: open.left_joins(:priority).group('task_priorities.key').count
     }
 
     success_response(
@@ -297,15 +273,13 @@ class Api::V1::PipelineTasksController < Api::V1::BaseController
   end
 
   def create_conversation_task(pipeline_item, creator)
-    pipeline_item.tasks.create!(
-      title: params[:title],
-      description: params[:description],
-      task_type: params[:task_type].presence || 'call',
-      priority: params[:priority].presence || 'low',
-      assigned_to_id: resolve_assignee_id(params[:assigned_to_id]),
-      due_date: calculate_due_date(params[:due_in]),
-      created_by: creator
+    space = Tasks::Space.default_space
+    attrs = Tasks::LegacyAttributes.new(space).call(
+      title: params[:title], description: params[:description],
+      task_type: params[:task_type].presence || 'call', priority: params[:priority].presence || 'low',
+      assigned_to_id: resolve_assignee_id(params[:assigned_to_id]), due_date: calculate_due_date(params[:due_in])
     )
+    pipeline_item.tasks.create!(attrs.merge(space: space, created_by: creator))
   end
 
   # assigned_to has no DB foreign key and the belongs_to is optional, so a stale
@@ -362,7 +336,9 @@ class Api::V1::PipelineTasksController < Api::V1::BaseController
 
   def set_task
     @pipeline = Pipeline.find(params[:pipeline_id]) if params[:pipeline_id].present?
-    @task = PipelineTask.all.includes(subtasks: :subtasks, parent_task: :parent_task).find(params[:id])
+    @task = Task.includes(*LEGACY_INCLUDES).find_by(id: params[:id])
+    raise ActiveRecord::RecordNotFound if @task.nil? || !Tasks::Access.new(Current.user).can_view_task?(@task) &&
+                                          !service_authenticated?
   end
 
   def authorize_task
@@ -373,26 +349,40 @@ class Api::V1::PipelineTasksController < Api::V1::BaseController
     if params[:pipeline_item_id].present?
       @pipeline_item.tasks
     else
-      PipelineTask.all
+      Tasks::Access.new(Current.user).visible_tasks(Task.for_pipeline_items)
     end
   end
 
   # rubocop:disable Metrics/AbcSize, Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
   def apply_filters(scope)
-    scope = scope.where(status: params[:status]) if params[:status].present?
+    scope = legacy_status_filter(scope, params[:status]) if params[:status].present?
     scope = scope.where(task_type: params[:task_type]) if params[:task_type].present?
-    scope = scope.where(priority: params[:priority]) if params[:priority].present?
-    scope = scope.where(assigned_to_id: params[:assigned_to_id]) if params[:assigned_to_id].present?
+    scope = scope.joins(:priority).where(task_priorities: { key: params[:priority] }) if params[:priority].present?
+    scope = scope.where(id: Tasks::Assignee.where(user_id: params[:assigned_to_id]).select(:task_id)) if params[:assigned_to_id].present?
     scope = scope.where(created_by_id: params[:created_by_id]) if params[:created_by_id].present?
 
     # Date filters
-    scope = scope.where('due_date >= ?', params[:due_date_from]) if params[:due_date_from].present?
-    scope = scope.where('due_date <= ?', params[:due_date_to]) if params[:due_date_to].present?
-    scope = scope.due_today if params[:due_today] == 'true'
-    scope = scope.due_this_week if params[:due_this_week] == 'true'
+    scope = scope.where('tasks.due_date >= ?', params[:due_date_from]) if params[:due_date_from].present?
+    scope = scope.where('tasks.due_date <= ?', params[:due_date_to]) if params[:due_date_to].present?
+    scope = scope.open_tasks.where(due_date: Time.current.all_day) if params[:due_today] == 'true'
+    scope = scope.open_tasks.where(due_date: Time.current.all_week) if params[:due_this_week] == 'true'
     scope = scope.past_due if params[:past_due] == 'true'
 
     scope
+  end
+
+  def legacy_status_filter(scope, status)
+    case status.to_s
+    when 'completed' then scope.done
+    when 'cancelled' then scope.where(status_category: Tasks::CATEGORIES[:cancelled])
+    when 'overdue' then scope.past_due
+    when 'pending' then scope.open_tasks.where('tasks.due_date IS NULL OR tasks.due_date >= ?', Time.current)
+    else scope
+    end
+  end
+
+  def legacy_attrs(space)
+    Tasks::LegacyAttributes.new(space).call(task_params)
   end
   # rubocop:enable Metrics/AbcSize, Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
 
@@ -407,6 +397,7 @@ class Api::V1::PipelineTasksController < Api::V1::BaseController
       :status,
       :parent_task_id,
       :position,
+      assignee_ids: [],
       metadata: {}
     )
   end

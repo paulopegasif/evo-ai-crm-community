@@ -5,7 +5,7 @@ class Pipelines::TaskDueSoonReminderJob < ApplicationJob
     Rails.logger.info '[TaskDueSoonReminderJob] Starting due soon reminders check...'
 
     # Find tasks due in next 1 hour
-    due_soon_tasks = PipelineTask.pending.due_soon
+    due_soon_tasks = Task.due_soon.includes(:assignees, :space)
 
     Rails.logger.info "[TaskDueSoonReminderJob] Found #{due_soon_tasks.count} tasks due soon"
 

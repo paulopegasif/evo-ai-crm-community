@@ -14,9 +14,12 @@ RSpec.describe 'API v1 mutating actions permission guard' do
   EXEMPT_CONTROLLER_PREFIXES = %w[
     api/v1/widget/
     api/v1/webhooks
+    api/v1/tasks/
   ].freeze
   # widget/**   — contact-token/HMAC widget session, no CRM user.
   # webhooks/** — signature/token-verified inbound provider webhooks.
+  # tasks/**    — gestão de tarefas: Pundit por papel no espaço (Tasks::Access/TaskPolicy),
+  #               não por chave de permissão do evo-auth; montadas só com TASKS_ENABLED.
 
   EXEMPT_CONTROLLERS = {
     'api/v1/conversations/direct_uploads' => 'ActiveStorage subclass; conversation-scoped token flow',

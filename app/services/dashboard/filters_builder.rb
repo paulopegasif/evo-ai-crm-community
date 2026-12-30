@@ -77,7 +77,7 @@ module Dashboard
     end
 
     def pipeline_tasks_scope(base_scope = nil)
-      scope = (base_scope || PipelineTask.all).where(created_at: time_range)
+      scope = (base_scope || Task.all).where(created_at: time_range)
       scope = scope.joins(:pipeline_item)
       scope = scope.where(pipeline_items: { pipeline_id: pipeline_id }) if pipeline_id.present?
 

@@ -48,7 +48,10 @@ class PipelineItem < ApplicationRecord
   end
 
   has_many :stage_movements, dependent: :destroy
-  has_many :tasks, class_name: 'PipelineTask', dependent: :destroy
+  # Tarefas vinculadas ao card (sistema de tarefas, D1/D9). Ao excluir o card, as do espaço
+  # padrão "Comercial" são excluídas; as de outros espaços só perdem o vínculo.
+  has_many :tasks, class_name: 'Task', dependent: nil
+  before_destroy :release_tasks
   has_many :pipeline_item_products, dependent: :destroy
   has_many :products, through: :pipeline_item_products
   has_many :product_variants, through: :pipeline_item_products
@@ -132,11 +135,11 @@ class PipelineItem < ApplicationRecord
   end
 
   def pending_tasks_count
-    tasks.pending.count
+    tasks.open_tasks.where('tasks.due_date IS NULL OR tasks.due_date >= ?', Time.current).count
   end
 
   def overdue_tasks_count
-    tasks.overdue.count
+    tasks.past_due.count
   end
 
   def due_soon_tasks_count
@@ -144,7 +147,7 @@ class PipelineItem < ApplicationRecord
   end
 
   def completed_tasks_count
-    tasks.completed.count
+    tasks.done.count
   end
 
   # rubocop:disable Metrics/AbcSize
@@ -466,5 +469,11 @@ class PipelineItem < ApplicationRecord
   # Returns a Decimal so callers can format/round as they prefer.
   def total_value
     pipeline_item_products.sum('quantity * locked_unit_price')
+  end
+
+  def release_tasks
+    default_space_id = Tasks::Space.where(is_default: true).pluck(:id)
+    tasks.where.not(space_id: default_space_id).update_all(pipeline_item_id: nil, updated_at: Time.current)
+    tasks.where(space_id: default_space_id).root_tasks.find_each(&:destroy!)
   end
 end

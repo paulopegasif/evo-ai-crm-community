@@ -35,6 +35,7 @@ class Api::V1::GlobalConfigController < Api::BaseController
       enableAccountSignup: enable_account_signup?,
       recaptchaSiteKey: GlobalConfigService.load('RECAPTCHA_SITE_KEY', nil),
       clarityProjectId: GlobalConfigService.load('CLARITY_PROJECT_ID', nil),
+      tasksEnabled: Tasks::Feature.enabled?,
     }
   end
 

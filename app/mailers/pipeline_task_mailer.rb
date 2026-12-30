@@ -1,7 +1,7 @@
 class PipelineTaskMailer < ApplicationMailer
-  def task_assigned(task)
+  def task_assigned(task, assignee = task.assignees.first)
     @task = task
-    @assignee = task.assigned_to
+    @assignee = assignee
     @pipeline_item = task.pipeline_item
     @conversation = task.conversation
     @contact = task.contact
@@ -16,9 +16,9 @@ class PipelineTaskMailer < ApplicationMailer
     mail(to: @assignee.email, subject: subject)
   end
 
-  def task_due_soon(task)
+  def task_due_soon(task, assignee = task.assignees.first)
     @task = task
-    @assignee = task.assigned_to
+    @assignee = assignee
     @pipeline_item = task.pipeline_item
     @conversation = task.conversation
     @contact = task.contact
@@ -33,9 +33,9 @@ class PipelineTaskMailer < ApplicationMailer
     mail(to: @assignee.email, subject: subject)
   end
 
-  def task_overdue(task)
+  def task_overdue(task, assignee = task.assignees.first)
     @task = task
-    @assignee = task.assigned_to
+    @assignee = assignee
     @pipeline_item = task.pipeline_item
     @conversation = task.conversation
     @contact = task.contact

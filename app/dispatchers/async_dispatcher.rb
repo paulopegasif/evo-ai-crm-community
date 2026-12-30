@@ -18,6 +18,7 @@ class AsyncDispatcher < BaseDispatcher
       ParticipationListener.instance,
       PipelineStageAutomationListener.instance,
       PipelineTaskListener.instance,
+      TaskListener.instance,
       StageInactivityResetListener.instance,
       ReportingEventListener.instance,
       WebhookListener.instance,

@@ -70,10 +70,8 @@ module DailyPanel
     end
 
     def overdue_follow_ups
-      scope = PipelineTask.where(task_type: PipelineTask.task_types[:follow_up])
-                          .where(status: [PipelineTask.statuses[:pending], PipelineTask.statuses[:overdue]])
-                          .where('pipeline_tasks.due_date < ?', Time.current)
-      @admin ? scope : scope.where(assigned_to_id: @user&.id)
+      scope = Task.where(task_type: Task.task_types[:follow_up]).past_due
+      @admin ? scope : scope.assigned_to_user(@user)
     end
 
     def stalled_items

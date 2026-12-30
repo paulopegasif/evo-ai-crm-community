@@ -280,6 +280,9 @@ Rails.application.routes.draw do
       put 'daily_summary_settings', to: 'daily_summary_settings#update'
       post 'daily_summary_settings/test', to: 'daily_summary_settings#test'
 
+      # Gestão de tarefas e projetos: só montadas com TASKS_ENABLED (config/routes/tasks.rb).
+      draw :tasks
+
       # Product Catalog (EVO-1109)
       resources :products, only: [:index, :create, :show, :update, :destroy], controller: 'products' do
         # Bulk import endpoint (EVO-1555 S1)
